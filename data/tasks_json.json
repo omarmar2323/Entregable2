@@ -1,0 +1,20 @@
+{
+  "Tasks": [],
+  "last_id": 0,
+  "category": [
+    "Frontend",
+    "Backend",
+    "Testing",
+    "Infra",
+    "DevOps",
+    "Database",
+    "Security",
+    "API",
+    "UI_UX",
+    "Documentation",
+    "Architecture",
+    "Mobile",
+    "Cloud",
+    "Analytics"
+  ]
+}
