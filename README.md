@@ -54,9 +54,13 @@ project_root/
 
 ## ubicacion_de_clases
 
-- Clase Task: ubicada en `app/models/task_model.py`. Definida como `class task(BaseModel)`, representa el esquema de una tarea y provee:
+- Clase Task: ubicada en `app/models/task_model.py`. Definida como `class task(BaseModel)`, representa el esquema de una tarea con validación estricta y provee:
   - `to_dict()`: convierte la instancia de `task` a diccionario serializable.
   - `from_dict(data)`: crea una instancia de `task` a partir de un diccionario.
+
+- Clase TaskAIInput: ubicada en `app/models/task_model.py`. Definida como `class task_ai_input(BaseModel)`, es una versión con validación permisiva usada exclusivamente en endpoints de IA:
+  - Acepta valores inválidos en `effort_hours` (0, negativos, vacíos, texto) y los convierte a `null`.
+  - `to_task()`: convierte la instancia a un objeto `task` estricto, sanitizando valores inválidos.
 
 - Clase TaskManager: ubicada en `app/services/task_manager.py`. Definida como `class task_manager`, gestiona el almacenamiento en `data/tasks_json.json` y expone métodos estáticos:
   - `load_tasks()`: carga tareas desde el JSON y las valida.
@@ -81,11 +85,10 @@ La configuración del LLM se encuentra en `app/core/llm_settings.json`. Debes co
 {
   "azure_openai": {
     "endpoint": "https://YOUR_AZURE_ENDPOINT.openai.azure.com/",
-    "deployment_name": "YOUR_DEPLOYMENT_NAME",
-    "api_key": "YOUR_API_KEY",
-    "api_version": "2024-02-15-preview"
+    "api_key": "YOUR_API_KEY"
   },
   "model_parameters": {
+    "modelo": "YOUR_MODEL_DEPLOYMENT_NAME",
     "temperature": 0.7,
     "max_tokens": 1000,
     "top_p": 0.95,
@@ -94,6 +97,19 @@ La configuración del LLM se encuentra en `app/core/llm_settings.json`. Debes co
   }
 }
 ```
+
+### campos_de_configuracion
+
+| Campo | Descripción |
+|-------|-------------|
+| `endpoint` | URL de tu recurso Azure OpenAI (ej: `https://tu-recurso.openai.azure.com/`) |
+| `api_key` | Clave de API de Azure OpenAI |
+| `modelo` | Nombre del deployment de tu modelo en Azure (ej: `gpt-4o`, `gpt-35-turbo`) |
+| `temperature` | Control de creatividad (0.0-1.0). Menor = más determinista |
+| `max_tokens` | Máximo de tokens en la respuesta |
+| `top_p` | Muestreo de núcleo (0.0-1.0) |
+| `frequency_penalty` | Penalización por repetición de tokens (0.0-2.0) |
+| `presence_penalty` | Penalización por presencia de tokens (0.0-2.0) |
 
 ## instalación_y_ejecución
 
@@ -152,6 +168,8 @@ La documentación Swagger estará disponible en:
 | POST | `/ai/tasks/categorize` | Categorizar tarea con IA |
 | POST | `/ai/tasks/estimate` | Estimar esfuerzo con IA |
 | POST | `/ai/tasks/audit` | Auditar riesgos con IA |
+
+> **Nota sobre validación en endpoints de IA:** Los endpoints `/ai/tasks/*` tienen validación permisiva. Valores inválidos en campos como `effort_hours` (0, negativos, vacíos, texto) se convierten automáticamente a `null` para que la IA pueda procesarlos. Esto permite enviar tareas incompletas o con datos parciales para que la IA complete la información faltante.
 
 ## ejemplos_de_uso
 
@@ -335,6 +353,7 @@ pytest tests/test_ai_endpoints.py -v
 - [valores_permitidos_y_validación](#valores_permitidos_y_validación)
 - [errores_específicos_effort_hours](#errores_específicos_effort_hours)
 - [errores_formato_campos_string](#errores_formato_campos_string)
+- [errores_campos_vacíos](#errores_campos_vacíos)
 
 ### crear_una_tarea (POST `/tasks`)
 
@@ -619,6 +638,33 @@ Errores específicos para `effort_hours`:
 
 Nota de datos legados:
 - Si existen tareas inválidas en `data/tasks_json.json` (por ejemplo, `effort_hours`=0), el sistema las omite al cargar para evitar errores.
+
+#### errores_campos_vacíos
+
+Errores de campos con valor vacío (JSON inválido con sintaxis `"campo": ,`):
+
+- Si un campo se envía con valor vacío en formato JSON inválido, la API identifica específicamente el campo problemático.
+
+Ejemplo - Category vacío:
+
+Solicitud:
+
+```json
+{"title":"tarea","description":"desc","priority":"alta","effort_hours":4.5,"status":"pendiente","assigned_to":"usuario","category": ,"risk_analysis":null,"risk_mitigation":null}
+```
+
+Respuesta:
+
+```json
+{
+  "msg": "category tiene valor vacío o formato inválido",
+  "detail": [
+    { "type": "json_invalid", "loc": ["body", ...], "msg": "JSON decode error" }
+  ]
+}
+```
+
+Nota: Este tipo de error aplica a cualquier campo que tenga la sintaxis `"campo": ,` o `"campo": }` en el JSON.
 
 ### leer_todas_las_tareas (GET `/tasks`)
 

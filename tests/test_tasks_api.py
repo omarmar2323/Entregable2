@@ -209,6 +209,20 @@ def test_priority_unquoted_but_effort_hours_numeric_no_wrong_msg():
     assert any(err.get("type") == "json_invalid" for err in data.get("detail", []))
 
 
+def test_crear_tarea_category_vacio_json_invalido():
+    """
+    Enviar JSON inválido con valor de category vacío (ej: "category": ,)
+    y validar que el mensaje indique específicamente el campo category.
+    """
+    invalid_json = '{"assigned_to": "alex", "category": , "description": "descrpcion", "effort_hours": 4.5, "priority": "alta", "risk_analysis": "analisis_de_riesgos", "risk_mitigation": "plan_de_mitigacion", "status": "pendiente", "title": "tarea_de_ejemplo"}'
+    response = client.post("/tasks", data=invalid_json, headers={"Content-Type": "application/json"})
+    assert response.status_code == 422
+    data = response.json()
+    assert "msg" in data
+    assert "category" in data["msg"]
+    assert any(err.get("type") == "json_invalid" for err in data.get("detail", []))
+
+
 def test_leer_todas_las_tareas():
     """
     Test para obtener todas las tareas mediante GET /tasks.

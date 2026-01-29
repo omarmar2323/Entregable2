@@ -1,21 +1,91 @@
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
+import re
 from app.api.tasks_router import router as tasks_router
 from app.api.ai_router import router as ai_router
 from app.core.config import get_settings
 
 settings = get_settings()
 
+
+class json_sanitizer_middleware:
+    """
+    Middleware ASGI que sanitiza el JSON antes de procesarlo.
+    Convierte valores vacíos como "field": , a "field": null
+    """
+    def __init__(self, app):
+        self.app = app
+    
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        
+        # Solo aplicar sanitización a endpoints de IA (/ai/)
+        path = scope.get("path", "")
+        if not path.startswith("/ai/"):
+            await self.app(scope, receive, send)
+            return
+        
+        # Verificar si es un método que envía body
+        method = scope.get("method", "")
+        if method not in ["POST", "PUT", "PATCH"]:
+            await self.app(scope, receive, send)
+            return
+        
+        # Verificar content-type
+        headers = dict(scope.get("headers", []))
+        content_type = headers.get(b"content-type", b"").decode("utf-8", errors="ignore")
+        if "application/json" not in content_type:
+            await self.app(scope, receive, send)
+            return
+        
+        # Acumular el body completo
+        body_parts = []
+        body_received = False
+        
+        async def receive_wrapper():
+            nonlocal body_parts, body_received
+            
+            # Si ya procesamos el body, devolver mensaje vacío
+            if body_received:
+                return {"type": "http.request", "body": b"", "more_body": False}
+            
+            message = await receive()
+            if message["type"] == "http.request":
+                body = message.get("body", b"")
+                body_parts.append(body)
+                
+                # Si es el último chunk, sanitizar
+                if not message.get("more_body", False):
+                    body_received = True
+                    full_body = b"".join(body_parts)
+                    body_str = full_body.decode("utf-8", errors="ignore")
+                    
+                    # Sanitizar JSON: convertir "field": , a "field": null
+                    sanitized = re.sub(r':\s*,', ': null,', body_str)
+                    sanitized = re.sub(r':\s*}', ': null}', sanitized)
+                    
+                    message = {
+                        "type": "http.request",
+                        "body": sanitized.encode("utf-8"),
+                        "more_body": False
+                    }
+            return message
+        
+        await self.app(scope, receive_wrapper, send)
+
+
 # Inicialización de la aplicación FastAPI principal
-app = FastAPI(
+fastapi_app = FastAPI(
 	title=settings.app_name,
 	version=settings.app_version,
 	description=settings.app_description,
 )
 
 # Handler global para errores de validación: campos requeridos faltantes
-@app.exception_handler(RequestValidationError)
+@fastapi_app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
 	# Intentar leer el cuerpo enviado para identificar qué campos faltan
 	try:
@@ -61,30 +131,44 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 			from app.models.task_model import task as TaskModel
 			allowed = ", ".join(get_args(TaskModel.model_fields["status"].annotation))
 			invalid_msgs.append(f"status debe ser uno de: {allowed}")
-		# Caso JSON inválido: intentar inferir errores de formato por valores sin comillas
+		# Caso JSON inválido: intentar inferir errores de formato por valores sin comillas o vacíos
 		elif type_name == "json_invalid":
 			try:
 				import re
 				raw = (await request.body()).decode("utf-8", errors="ignore")
+				
+				# Detectar valores vacíos (ej: "field": , o "field": })
+				all_fields = ["title", "description", "priority", "status", "assigned_to", 
+				              "category", "risk_analysis", "risk_mitigation", "effort_hours"]
+				for field in all_fields:
+					# Patrón para detectar "field": , o "field": }
+					pattern_empty = rf'"{field}"\s*:\s*[,}}]'
+					if re.search(pattern_empty, raw):
+						invalid_msgs.append(f"{field} tiene valor vacío o formato inválido")
+				
 				# Detectar valores string sin comillas para todos los campos string del esquema
-				string_fields = ["title", "description", "priority", "status", "assigned_to"]
+				string_fields = ["title", "description", "priority", "status", "assigned_to", 
+				                 "category", "risk_analysis", "risk_mitigation"]
 				for field in string_fields:
-					m = re.search(rf'"{field}"\s*:\s*(.+)', raw)
-					if m:
-						after = m.group(1).lstrip()
-						if after and not after.startswith('"'):
-							invalid_msgs.append(f"{field} tiene formato inválido: debe ser texto entre comillas dobles")
+					# Solo si no fue detectado como vacío
+					if not any(field in m for m in invalid_msgs):
+						m = re.search(rf'"{field}"\s*:\s*(.+)', raw)
+						if m:
+							after = m.group(1).lstrip()
+							if after and not after.startswith('"') and not after.startswith(',') and not after.startswith('}'):
+								invalid_msgs.append(f"{field} tiene formato inválido: debe ser texto entre comillas dobles")
 
 				# Para effort_hours: solo marcar numérico cuando el token no está entre comillas y no es número
-				m_eh = re.search(r'"effort_hours"\s*:\s*([^,}\]\s]+)', raw)
-				if m_eh:
-					val = m_eh.group(1).strip()
-					# Ignorar si comienza con comillas (no decidir aquí) 
-					if val and not val.startswith('"'):
-						# ¿Es numérico válido? (enteros/decimales con notación científica)
-						is_numeric = re.fullmatch(r'-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+\-]?\d+)?', val) is not None
-						if not is_numeric:
-							invalid_msgs.append("effort_hours debe ser numérico")
+				if not any("effort_hours" in m for m in invalid_msgs):
+					m_eh = re.search(r'"effort_hours"\s*:\s*([^,}\]\s]+)', raw)
+					if m_eh:
+						val = m_eh.group(1).strip()
+						# Ignorar si comienza con comillas (no decidir aquí) 
+						if val and not val.startswith('"'):
+							# ¿Es numérico válido? (enteros/decimales con notación científica)
+							is_numeric = re.fullmatch(r'-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+\-]?\d+)?', val) is not None
+							if not is_numeric:
+								invalid_msgs.append("effort_hours debe ser numérico")
 			except Exception:
 				pass
 
@@ -106,10 +190,13 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 	return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content={"msg": msg, "detail": exc.errors()})
 
 # Incluye el router principal para gestión de tareas (modular)
-app.include_router(tasks_router)
+fastapi_app.include_router(tasks_router)
 
 # Incluye el router de endpoints de IA
-app.include_router(ai_router)
+fastapi_app.include_router(ai_router)
+
+# Envolver FastAPI con el middleware de sanitización de JSON
+app = json_sanitizer_middleware(fastapi_app)
 
 __all__ = ["app"]
 

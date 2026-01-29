@@ -10,7 +10,7 @@ Este módulo contiene los endpoints que utilizan LLM para:
 
 from fastapi import APIRouter, HTTPException, status
 
-from app.models.task_model import task
+from app.models.task_model import task, task_ai_input
 from app.services.llm_service import llm_service
 
 
@@ -47,7 +47,7 @@ router = APIRouter(prefix="/ai/tasks", tags=["AI Tasks"])
         }
     }
 )
-def generar_descripcion(task_input: task) -> task:
+def generar_descripcion(task_input: task_ai_input) -> task:
     """
     Genera una descripción para la tarea usando IA.
     
@@ -55,13 +55,13 @@ def generar_descripcion(task_input: task) -> task:
     con LLM a partir del resto de campos como el title.
     
     Args:
-        task_input (task): Tarea con description vacía o a regenerar.
+        task_input (task_ai_input): Tarea con description vacía o a regenerar.
         
     Returns:
         task: La tarea con el campo description completado por IA.
     """
     try:
-        return llm_service.generate_description(task_input)
+        return llm_service.generate_description(task_input.to_task())
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -99,7 +99,7 @@ def generar_descripcion(task_input: task) -> task:
         }
     }
 )
-def categorizar_tarea(task_input: task) -> task:
+def categorizar_tarea(task_input: task_ai_input) -> task:
     """
     Categoriza la tarea usando IA.
     
@@ -108,13 +108,15 @@ def categorizar_tarea(task_input: task) -> task:
     UI_UX, Documentation, Architecture, Mobile, Cloud, Analytics.
     
     Args:
-        task_input (task): Tarea sin categoría asignada.
+        task_input (task_ai_input): Tarea sin categoría asignada.
         
     Returns:
         task: La tarea con el campo category completado por IA.
     """
     try:
-        return llm_service.categorize_task(task_input)
+        # Convertir a task estricto (valores inválidos se convierten a None)
+        strict_task = task_input.to_task()
+        return llm_service.categorize_task(strict_task)
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -152,26 +154,29 @@ def categorizar_tarea(task_input: task) -> task:
         }
     }
 )
-def estimar_esfuerzo(task_input: task) -> task:
+def estimar_esfuerzo(task_input: task_ai_input) -> task:
     """
     Estima el esfuerzo en horas para la tarea usando IA.
     
-    Recibe una tarea sin effort_hours y con LLM estima su esfuerzo
-    leyendo su title, description y category.
+    Siempre genera una nueva estimación con IA, ignorando cualquier valor
+    previo en effort_hours. Esto permite re-estimar tareas existentes.
     
     Args:
-        task_input (task): Tarea sin effort_hours definido.
+        task_input (task_ai_input): Tarea a estimar (effort_hours será ignorado).
         
     Returns:
         task: La tarea con el campo effort_hours completado por IA (valor numérico).
     """
     try:
-        return llm_service.estimate_effort(task_input)
+        # Convertir a task estricto (effort_hours inválidos se convierten a None)
+        strict_task = task_input.to_task()
+        # Forzar effort_hours a None para que siempre se estime con IA
+        strict_task.effort_hours = None
+        return llm_service.estimate_effort(strict_task)
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"error_al_estimar_esfuerzo: {str(e)}"
-        )
+            detail=f"error_al_estimar_esfuerzo: {str(e)}")
 
 
 @router.post(
@@ -204,7 +209,7 @@ def estimar_esfuerzo(task_input: task) -> task:
         }
     }
 )
-def auditar_riesgos(task_input: task) -> task:
+def auditar_riesgos(task_input: task_ai_input) -> task:
     """
     Realiza análisis de riesgos y genera plan de mitigación usando IA.
     
@@ -214,15 +219,16 @@ def auditar_riesgos(task_input: task) -> task:
     2. Generar un plan de mitigación basado en el análisis (risk_mitigation)
     
     Args:
-        task_input (task): Tarea sin risk_analysis ni risk_mitigation.
+        task_input (task_ai_input): Tarea sin risk_analysis ni risk_mitigation.
         
     Returns:
         task: La tarea con risk_analysis y risk_mitigation completados por IA.
     """
     try:
-        return llm_service.audit_task(task_input)
+        # Convertir a task estricto
+        strict_task = task_input.to_task()
+        return llm_service.audit_task(strict_task)
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"error_al_auditar_riesgos: {str(e)}"
-        )
+            detail=f"error_al_auditar_riesgos: {str(e)}")
