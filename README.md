@@ -1,7 +1,7 @@
 # gestor_de_tareas_fastapi
 
 Aplicación FastAPI para la **gestión de tareas de usuario**, donde cada tarea se almacena en un archivo JSON dentro de la carpeta `data/`.  
-La API expone endpoints CRUD para crear, leer, actualizar y eliminar tareas, siguiendo una arquitectura modular.
+La API expone endpoints CRUD para crear, leer, actualizar y eliminar tareas, además de **endpoints de IA** para generar descripciones, categorizar tareas, estimar esfuerzo y realizar auditorías de riesgos usando Azure OpenAI.
 
 ## objetivo_del_proyecto
 
@@ -13,8 +13,12 @@ La API expone endpoints CRUD para crear, leer, actualizar y eliminar tareas, sig
   - `effort_hours`
   - `status` (pendiente, en_progreso, en_revision, completada)
   - `assigned_to`
+  - `category` (Frontend, Backend, Testing, Infra, DevOps, Database, Security, API, UI_UX, Documentation, Architecture, Mobile, Cloud, Analytics)
+  - `risk_analysis`
+  - `risk_mitigation`
 - Almacenar las tareas en `data/tasks_json.json` en un diccionario cuya clave principal es `Tasks`.
 - Gestionar la lógica de `id` como un campo independiente dentro del JSON.
+- Integrar con Azure OpenAI para funcionalidades de IA.
 
 ## estructura_del_proyecto
 
@@ -23,19 +27,23 @@ project_root/
 │── app/
 │   ├── main.py
 │   ├── api/
-│   │   └── tasks_router.py
+│   │   ├── tasks_router.py
+│   │   └── ai_router.py
 │   ├── services/
-│   │   └── task_manager.py
+│   │   ├── task_manager.py
+│   │   └── llm_service.py
 │   ├── models/
 │   │   └── task_model.py
 │   └── core/
-│       └── config.py
+│       ├── config.py
+│       └── llm_settings.json
 │
 │── data/
 │   └── tasks_json.json
 │
 │── tests/
-│   └── test_tasks_api.py
+│   ├── test_tasks_api.py
+│   └── test_ai_endpoints.py
 │
 │── requirements.txt
 │── .gitignore
@@ -59,6 +67,34 @@ project_root/
   - `update_task(task_id, updated_task)`: actualiza una tarea existente.
   - `delete_task(task_id)`: elimina una tarea por ID.
 
+- Clase LLMService: ubicada en `app/services/llm_service.py`. Definida como `class llm_service`, gestiona las interacciones con Azure OpenAI:
+  - `generate_description(task_input)`: genera una descripción usando IA.
+  - `categorize_task(task_input)`: categoriza la tarea usando IA.
+  - `estimate_effort(task_input)`: estima el esfuerzo en horas.
+  - `audit_task(task_input)`: genera análisis de riesgos y plan de mitigación.
+
+## configuracion_llm
+
+La configuración del LLM se encuentra en `app/core/llm_settings.json`. Debes configurar tus credenciales de Azure OpenAI:
+
+```json
+{
+  "azure_openai": {
+    "endpoint": "https://YOUR_AZURE_ENDPOINT.openai.azure.com/",
+    "deployment_name": "YOUR_DEPLOYMENT_NAME",
+    "api_key": "YOUR_API_KEY",
+    "api_version": "2024-02-15-preview"
+  },
+  "model_parameters": {
+    "temperature": 0.7,
+    "max_tokens": 1000,
+    "top_p": 0.95,
+    "frequency_penalty": 0.0,
+    "presence_penalty": 0.0
+  }
+}
+```
+
 ## instalación_y_ejecución
 
 ### 1. crear_entorno_virtual
@@ -81,7 +117,11 @@ Activar el entorno (Windows PowerShell):
 pip install -r requirements.txt
 ```
 
-### 3. ejecutar_la_api
+### 3. configurar_azure_openai
+
+Edita el archivo `app/core/llm_settings.json` con tus credenciales de Azure OpenAI.
+
+### 4. ejecutar_la_api
 
 ```bash
 uvicorn app.main:app --reload
@@ -91,6 +131,201 @@ La documentación Swagger estará disponible en:
 
 - `http://127.0.0.1:8000/docs` (Swagger UI)
 - `http://127.0.0.1:8000/redoc` (ReDoc)
+
+## endpoints_disponibles
+
+### endpoints_crud_tareas
+
+| Método | Endpoint | Descripción |
+|--------|----------|-------------|
+| POST | `/tasks` | Crear una nueva tarea |
+| GET | `/tasks` | Obtener todas las tareas |
+| GET | `/tasks/{task_id}` | Obtener una tarea por ID |
+| PUT | `/tasks/{task_id}` | Actualizar una tarea |
+| DELETE | `/tasks/{task_id}` | Eliminar una tarea |
+
+### endpoints_ia
+
+| Método | Endpoint | Descripción |
+|--------|----------|-------------|
+| POST | `/ai/tasks/describe` | Generar descripción con IA |
+| POST | `/ai/tasks/categorize` | Categorizar tarea con IA |
+| POST | `/ai/tasks/estimate` | Estimar esfuerzo con IA |
+| POST | `/ai/tasks/audit` | Auditar riesgos con IA |
+
+## ejemplos_de_uso
+
+### crear_tarea_completa
+
+```bash
+curl -X POST "http://127.0.0.1:8000/tasks" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "title": "implementar_autenticacion_jwt",
+    "description": "Implementar sistema de autenticación usando JWT",
+    "priority": "alta",
+    "effort_hours": 16.0,
+    "status": "pendiente",
+    "assigned_to": "desarrollador_backend",
+    "category": "Backend",
+    "risk_analysis": null,
+    "risk_mitigation": null
+  }'
+```
+
+### generar_descripcion_con_ia
+
+```bash
+curl -X POST "http://127.0.0.1:8000/ai/tasks/describe" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "title": "optimizar_consultas_base_datos",
+    "description": "",
+    "priority": "media",
+    "status": "pendiente",
+    "assigned_to": "dba"
+  }'
+```
+
+**Respuesta:**
+```json
+{
+  "id": null,
+  "title": "optimizar_consultas_base_datos",
+  "description": "Esta tarea consiste en revisar y optimizar las consultas SQL existentes en la base de datos para mejorar el rendimiento general del sistema...",
+  "priority": "media",
+  "effort_hours": null,
+  "status": "pendiente",
+  "assigned_to": "dba",
+  "category": null,
+  "risk_analysis": null,
+  "risk_mitigation": null
+}
+```
+
+### categorizar_tarea_con_ia
+
+```bash
+curl -X POST "http://127.0.0.1:8000/ai/tasks/categorize" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "title": "crear_tests_unitarios_api",
+    "description": "Crear tests unitarios para validar todos los endpoints de la API",
+    "priority": "media",
+    "status": "pendiente",
+    "assigned_to": "qa_engineer"
+  }'
+```
+
+**Respuesta:**
+```json
+{
+  "id": null,
+  "title": "crear_tests_unitarios_api",
+  "description": "Crear tests unitarios para validar todos los endpoints de la API",
+  "priority": "media",
+  "effort_hours": null,
+  "status": "pendiente",
+  "assigned_to": "qa_engineer",
+  "category": "Testing",
+  "risk_analysis": null,
+  "risk_mitigation": null
+}
+```
+
+### estimar_esfuerzo_con_ia
+
+```bash
+curl -X POST "http://127.0.0.1:8000/ai/tasks/estimate" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "title": "migrar_base_datos_mongodb",
+    "description": "Migrar todos los datos de PostgreSQL a MongoDB incluyendo scripts de transformación",
+    "priority": "alta",
+    "status": "pendiente",
+    "assigned_to": "dba",
+    "category": "Database"
+  }'
+```
+
+**Respuesta:**
+```json
+{
+  "id": null,
+  "title": "migrar_base_datos_mongodb",
+  "description": "Migrar todos los datos de PostgreSQL a MongoDB incluyendo scripts de transformación",
+  "priority": "alta",
+  "effort_hours": 32.0,
+  "status": "pendiente",
+  "assigned_to": "dba",
+  "category": "Database",
+  "risk_analysis": null,
+  "risk_mitigation": null
+}
+```
+
+### auditar_riesgos_con_ia
+
+```bash
+curl -X POST "http://127.0.0.1:8000/ai/tasks/audit" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "title": "desplegar_produccion_microservicios",
+    "description": "Desplegar la nueva versión de microservicios en el cluster de producción",
+    "priority": "bloqueante",
+    "effort_hours": 8.0,
+    "status": "pendiente",
+    "assigned_to": "devops_engineer",
+    "category": "DevOps"
+  }'
+```
+
+**Respuesta:**
+```json
+{
+  "id": null,
+  "title": "desplegar_produccion_microservicios",
+  "description": "Desplegar la nueva versión de microservicios en el cluster de producción",
+  "priority": "bloqueante",
+  "effort_hours": 8.0,
+  "status": "pendiente",
+  "assigned_to": "devops_engineer",
+  "category": "DevOps",
+  "risk_analysis": "Riesgos identificados: 1. Tiempo de inactividad durante el despliegue que puede afectar a usuarios finales. 2. Incompatibilidad con versiones anteriores de la API...",
+  "risk_mitigation": "Plan de mitigación: 1. Implementar estrategia blue-green deployment para minimizar tiempo de inactividad. 2. Realizar pruebas exhaustivas en ambiente de staging..."
+}
+```
+
+## categorias_disponibles
+
+Las categorías disponibles para las tareas son:
+
+- `Frontend` - Desarrollo de interfaces de usuario
+- `Backend` - Desarrollo de lógica de servidor
+- `Testing` - Pruebas y QA
+- `Infra` - Infraestructura
+- `DevOps` - Operaciones y despliegue
+- `Database` - Bases de datos
+- `Security` - Seguridad
+- `API` - Desarrollo de APIs
+- `UI_UX` - Diseño de experiencia de usuario
+- `Documentation` - Documentación
+- `Architecture` - Arquitectura de software
+- `Mobile` - Desarrollo móvil
+- `Cloud` - Servicios en la nube
+- `Analytics` - Análisis y métricas
+
+## ejecutar_tests
+
+```bash
+pytest -v
+```
+
+Para ejecutar solo los tests de endpoints de IA:
+
+```bash
+pytest tests/test_ai_endpoints.py -v
+```
 
 ## ejemplo_de_uso
 
