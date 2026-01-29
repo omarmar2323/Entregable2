@@ -1,11 +1,10 @@
 {
   "azure_openai": {
     "endpoint": "https://YOUR_AZURE_ENDPOINT.openai.azure.com/",
-    "deployment_name": "YOUR_DEPLOYMENT_NAME",
-    "api_key": "YOUR_API_KEY",
-    "api_version": "2024-02-15-preview"
+    "api_key": "YOUR_API_KEY"
   },
   "model_parameters": {
+    "modelo": "YOUR_MODEL_DEPLOYMENT_NAME",
     "temperature": 0.7,
     "max_tokens": 1000,
     "top_p": 0.95,
@@ -19,23 +18,7 @@
       "max_words": 200
     },
     "categorize": {
-      "instruction": "Clasifica la siguiente tarea en una de las categorías disponibles basándote en su título y descripción. Las categorías disponibles son: Frontend, Backend, Testing, Infra, DevOps, Database, Security, API, UI_UX, Documentation, Architecture, Mobile, Cloud, Analytics. Responde únicamente con el nombre de la categoría, sin explicaciones adicionales.",
-      "categories": [
-        "Frontend",
-        "Backend",
-        "Testing",
-        "Infra",
-        "DevOps",
-        "Database",
-        "Security",
-        "API",
-        "UI_UX",
-        "Documentation",
-        "Architecture",
-        "Mobile",
-        "Cloud",
-        "Analytics"
-      ]
+      "instruction": "Clasifica la siguiente tarea en una de las categorías disponibles basándote en su título y descripción. Responde únicamente con el nombre de la categoría, sin explicaciones adicionales."
     },
     "estimate": {
       "instruction": "Estima el esfuerzo en horas necesario para completar esta tarea basándote en el título, descripción y categoría. Considera la complejidad típica de tareas similares. Responde únicamente con un número decimal que represente las horas estimadas (ejemplo: 4.5), sin texto adicional."

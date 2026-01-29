@@ -25,6 +25,7 @@ class llm_service:
     
     _settings: dict | None = None
     _client: AzureOpenAI | None = None
+    _categories: list | None = None
     
     @classmethod
     def _load_settings(cls) -> dict:
@@ -41,6 +42,21 @@ class llm_service:
         return cls._settings
     
     @classmethod
+    def _load_categories(cls) -> list:
+        """
+        Carga las categorías desde el archivo tasks_json.json.
+        
+        Returns:
+            list: Lista de categorías disponibles.
+        """
+        if cls._categories is None:
+            data_path = Path(__file__).resolve().parent.parent.parent / "data" / "tasks_json.json"
+            with data_path.open("r", encoding="utf-8") as f:
+                data = json.load(f)
+            cls._categories = data.get("category", [])
+        return cls._categories
+    
+    @classmethod
     def _get_client(cls) -> AzureOpenAI:
         """
         Obtiene o crea el cliente de Azure OpenAI.
@@ -54,7 +70,7 @@ class llm_service:
             cls._client = AzureOpenAI(
                 azure_endpoint=azure_config["endpoint"],
                 api_key=azure_config["api_key"],
-                api_version=azure_config["api_version"]
+                api_version="2024-02-15-preview"
             )
         return cls._client
     
@@ -70,17 +86,6 @@ class llm_service:
         return settings.get("model_parameters", {})
     
     @classmethod
-    def _get_deployment_name(cls) -> str:
-        """
-        Obtiene el nombre del deployment de Azure OpenAI.
-        
-        Returns:
-            str: Nombre del deployment.
-        """
-        settings = cls._load_settings()
-        return settings["azure_openai"]["deployment_name"]
-    
-    @classmethod
     def _call_llm(cls, system_prompt: str, user_prompt: str) -> str:
         """
         Realiza una llamada al LLM con los prompts proporcionados.
@@ -94,10 +99,9 @@ class llm_service:
         """
         client = cls._get_client()
         params = cls._get_model_params()
-        deployment = cls._get_deployment_name()
         
         response = client.chat.completions.create(
-            model=deployment,
+            model=params.get("modelo", "gpt-4"),
             messages=[
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt}
@@ -159,7 +163,7 @@ Responde únicamente con la descripción, sin encabezados ni explicaciones adici
         prompts = settings["system_prompts"]
         base_role = prompts["base_role"]
         cat_config = prompts["categorize"]
-        categories = cat_config["categories"]
+        categories = cls._load_categories()
         
         system_prompt = f"{base_role}\n\n{cat_config['instruction']}"
         
